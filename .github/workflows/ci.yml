@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Code and workflow checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-asuna
+        with:
+          native: "false"
+      - name: Check lint, filenames, formatting and imports
+        run: pnpm exec biome ci --error-on-warnings .
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path ext/icon-solar/Cargo.toml -- --check
+      - name: Validate GitHub Actions workflows
+        shell: bash
+        run: |
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          curl -fsSL --retry 3 -o "$archive" https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint"
+
+  app:
+    name: Type checking, bundle and tests
+    needs: quality
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-asuna
+      - name: Check TypeScript and the native extension
+        run: pnpm typecheck
+      - name: Compile the release bundle
+        run: pnpm build --release
+      - name: Verify the bundle and packaged assets
+        shell: pwsh
+        run: |
+          foreach ($file in 'bundle.nshc', 'app.json', 'assets/assets/fonts/signika.ttf', 'assets/assets/asuna.png') {
+            if ((Get-Item -LiteralPath ".nsh/out/$file").Length -eq 0) { throw "Empty file $file" }
+          }
+      - name: Run Rust and UI tests
+        run: pnpm test --junit test-results.xml
+      - name: Save test results
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: test-results
+          path: test-results.xml
+          retention-days: 7
+          if-no-files-found: warn

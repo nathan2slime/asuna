@@ -1,0 +1,987 @@
+import {
+  Canvas,
+  cleanup,
+  context,
+  createMotion,
+  effect,
+  type JSX,
+  Path2D,
+  signal,
+  split,
+  Text,
+  type TextProps,
+  token,
+  View,
+  type ViewProps,
+} from "nsh";
+import {
+  MenuItem as BaseItem,
+  Menu as BaseMenu,
+  MenuSeparator as BaseSeparator,
+  Submenu as BaseSubmenu,
+} from "nsh/base";
+
+import { type Trigger, TriggerButton } from "~/components/yan/bubble-parts";
+import { createParts } from "~/components/yan/parts";
+import { cx, motionAllowed, type YanIntensity } from "~/components/yan/shared";
+import { TAIL_ROOM, Tail } from "~/components/yan/tail";
+import {
+  type BurstOptions,
+  burst,
+  createAnchor,
+  type FxRect,
+  prefersReducedMotion,
+  puff,
+} from "~/components/yan/yan-fx";
+
+type NativeMenuProps = Parameters<typeof BaseMenu>[0];
+type NativeItemProps = Parameters<typeof BaseItem>[0];
+type NativeSubProps = Parameters<typeof BaseSubmenu>[0];
+type Side = NonNullable<NativeMenuProps["placement"]>;
+type Align = NonNullable<NativeMenuProps["align"]>;
+type Mode = "default" | "destructive";
+
+export interface DropdownMenuProps {
+  open?: boolean;
+  defaultOpen?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  children?: JSX.Element;
+}
+
+export interface DropdownMenuContentProps
+  extends Omit<
+      NativeMenuProps,
+      | "open"
+      | "defaultOpen"
+      | "trigger"
+      | "children"
+      | "onOpenChange"
+      | "class"
+      | "style"
+      | "testID"
+    >,
+    Pick<ViewProps, "class" | "style" | "testID"> {
+  children?: JSX.Element;
+  side?: Side;
+  sideOffset?: number;
+  intensity?: YanIntensity;
+  fx?: BurstOptions;
+  hideArrow?: boolean;
+  tail?: boolean;
+}
+
+export interface DropdownMenuItemProps extends Omit<NativeItemProps, "onSelect"> {
+  inset?: boolean;
+  variant?: Mode;
+  onSelect?: () => void;
+}
+
+export interface DropdownMenuCheckboxItemProps extends Omit<DropdownMenuItemProps, "checked"> {
+  checked?: boolean;
+  defaultChecked?: boolean;
+  onCheckedChange?: (checked: boolean) => void;
+}
+
+export interface DropdownMenuRadioGroupProps extends ViewProps {
+  value?: string;
+  defaultValue?: string;
+  onValueChange?: (value: string) => void;
+}
+
+export interface DropdownMenuRadioItemProps extends Omit<DropdownMenuItemProps, "checked"> {
+  value: string;
+}
+
+export interface DropdownMenuSubProps
+  extends Pick<NativeSubProps, "open" | "onOpenChange" | "disabled"> {
+  children?: JSX.Element;
+}
+export interface DropdownMenuSubTriggerProps extends ViewProps {
+  inset?: boolean;
+}
+export interface DropdownMenuSubContentProps extends Pick<ViewProps, "class" | "style" | "testID"> {
+  sideOffset?: number;
+  children?: JSX.Element;
+}
+
+const MenuParts = createParts<Trigger, DropdownMenuContentProps>("DropdownMenu");
+const SubParts = createParts<DropdownMenuSubTriggerProps, DropdownMenuSubContentProps>(
+  "DropdownMenuSub",
+);
+
+export function DropdownMenuTrigger(props: Trigger) {
+  return () => MenuParts.Trigger(props);
+}
+export function DropdownMenuContent(props: DropdownMenuContentProps) {
+  return () => MenuParts.Content(props);
+}
+export function DropdownMenuSubTrigger(props: DropdownMenuSubTriggerProps) {
+  return () => SubParts.Trigger(props);
+}
+export function DropdownMenuSubContent(props: DropdownMenuSubContentProps) {
+  return () => SubParts.Content(props);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Candy guide: one shared highlight per menu level                           */
+/* -------------------------------------------------------------------------- */
+type Anchor = ReturnType<typeof createAnchor>;
+
+interface Level {
+  intensity: () => YanIntensity;
+  fx: () => BurstOptions | undefined;
+  active: () => number | undefined;
+  next: () => number;
+  show: (id: number, anchor: Anchor, variant: Mode) => void;
+  hide: (id: number) => void;
+}
+
+const CurrentLevel = context<Level | null>(null);
+function useLevel() {
+  const level = CurrentLevel();
+  if (!level) throw new Error("DropdownMenu items require DropdownMenuContent");
+  return level;
+}
+
+const motion = (intensity: YanIntensity) =>
+  intensity !== "off" && motionAllowed(intensity) && !prefersReducedMotion();
+const ease = (t: number) => 1 - (1 - t) ** 3;
+function easeBack(t: number) {
+  const u = t - 1;
+  return 1 + 2.35 * u * u * u + 1.35 * u * u;
+}
+const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
+
+function pick(level: Level, rect: FxRect, variant: Mode) {
+  const intensity = level.intensity();
+  if (!motion(intensity)) return;
+  const point = { x: rect.x + 26, y: rect.y + rect.height / 2 };
+  if (variant === "destructive") {
+    if (intensity === "kawaii") puff(point, { count: 3, size: 9, color: "--yan-fx-1" });
+    return;
+  }
+  burst(
+    point,
+    intensity === "kawaii"
+      ? { shapes: ["sparkle", "heart", "dot"], count: 7, power: 0.5, size: 7, ...level.fx() }
+      : { shapes: ["sparkle"], count: 3, power: 0.35, size: 6, ...level.fx() },
+  );
+}
+
+interface GlideState {
+  top: number;
+  bottom: number;
+  visible: boolean;
+  variant: Mode;
+}
+
+function makeLevel(
+  intensity: () => YanIntensity,
+  fx: () => BurstOptions | undefined,
+  anchor: Anchor,
+) {
+  const active = signal<number | undefined>(undefined);
+  const glide = signal<GlideState>({ top: 0, bottom: 0, visible: false, variant: "default" });
+  let next = 0;
+  let frame = 0;
+  let clearTimer: ReturnType<typeof setTimeout> | undefined;
+  let generation = 0;
+  let disposed = false;
+
+  function stop() {
+    cancelAnimationFrame(frame);
+    frame = 0;
+  }
+  function cancelClear() {
+    if (clearTimer !== undefined) clearTimeout(clearTimer);
+    clearTimer = undefined;
+  }
+  function place(top: number, bottom: number, variant: Mode) {
+    stop();
+    const from = glide();
+    const mode = intensity();
+    if (!from.visible || !motion(mode)) {
+      glide.set({ top, bottom, visible: true, variant });
+      return;
+    }
+    const down = top > from.top;
+    const began = performance.now();
+    function tick(now: number) {
+      const elapsed = now - began;
+      const lead = ease(clamp(elapsed / 140, 0, 1));
+      const trail = easeBack(clamp((elapsed - 40) / 300, 0, 1));
+      const simple = ease(clamp(elapsed / 150, 0, 1));
+      const t = mode === "subtle" ? simple : down ? trail : lead;
+      const b = mode === "subtle" ? simple : down ? lead : trail;
+      glide.set({
+        top: from.top + (top - from.top) * t,
+        bottom: from.bottom + (bottom - from.bottom) * b,
+        visible: true,
+        variant,
+      });
+      const duration = mode === "subtle" ? 150 : 340;
+      if (elapsed < duration) frame = requestAnimationFrame(tick);
+      else {
+        frame = 0;
+        glide.set({ top, bottom, visible: true, variant });
+      }
+    }
+    frame = requestAnimationFrame(tick);
+  }
+
+  const level: Level = {
+    intensity,
+    fx,
+    active,
+    next: () => next++,
+    show(id, row, variant) {
+      if (disposed || intensity() === "off") return;
+      cancelClear();
+      if (active() === id && glide().visible) return;
+      active.set(id);
+      const request = ++generation;
+      void Promise.all([anchor.rect(), row.rect()]).then(([panel, r]) => {
+        if (request !== generation || active() !== id || !panel || !r) return;
+        place(r.y - panel.y + 1, r.y - panel.y + r.height - 4, variant);
+      });
+    },
+    hide(id) {
+      if (disposed || active() !== id) return;
+      cancelClear();
+      clearTimer = setTimeout(() => {
+        if (active() !== id) return;
+        generation++;
+        stop();
+        active.set(undefined);
+        glide.set({ ...glide(), visible: false });
+      }, 40);
+    },
+  };
+
+  cleanup(() => {
+    disposed = true;
+    generation++;
+    stop();
+    cancelClear();
+  });
+  return { level, glide };
+}
+
+function MenuGlide(props: { state: () => GlideState }) {
+  const color = () => (props.state().variant === "destructive" ? "coral" : "sakura");
+  const rim = () => String(token(`yan-${color()}`));
+  const edge = () => String(token(`yan-${color()}-edge`));
+  return (
+    <View
+      accessible={false}
+      class="absolute inset-x-1.5 rounded-[28px] pointer-events-none"
+      style={{
+        top: props.state().top,
+        height: Math.max(0, props.state().bottom - props.state().top),
+        opacity: props.state().visible ? 1 : 0,
+        backgroundColor: rim(),
+        backgroundImage: `linear-gradient(180deg, color-mix(in oklch, ${rim()} 72%, white), ${rim()} 70%)`,
+        boxShadow: [
+          { x: 0, y: 2, inset: true, color: "#ffffff80" },
+          { x: 0, y: 3, color: edge() },
+        ],
+      }}
+    >
+      {/* The same specular highlight as the Yan candy button. */}
+      <View
+        accessible={false}
+        class="absolute top-[2px] left-[9%] right-[9%] h-[36%] rounded-full pointer-events-none"
+        style={{
+          backgroundImage: "linear-gradient(180deg, #ffffffc7, #ffffff00)",
+        }}
+      />
+    </View>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Popup surface: decorations are siblings, not children of the item list.    */
+/* -------------------------------------------------------------------------- */
+function Arrow(props: { side: Side; x: number; y: number }) {
+  const vertical = () => props.side === "left" || props.side === "right";
+  return (
+    <Canvas
+      accessible={false}
+      class="absolute pointer-events-none"
+      style={{
+        left: props.x,
+        top: props.y,
+        width: vertical() ? 9 : 18,
+        height: vertical() ? 18 : 9,
+      }}
+      draw={(ctx) => {
+        ctx.fillStyle = String(token("yan-sakura"));
+        ctx.beginPath();
+        if (props.side === "bottom") {
+          ctx.moveTo(0, 9);
+          ctx.lineTo(9, 0);
+          ctx.lineTo(18, 9);
+        }
+        if (props.side === "top") {
+          ctx.moveTo(0, 0);
+          ctx.lineTo(18, 0);
+          ctx.lineTo(9, 9);
+        }
+        if (props.side === "right") {
+          ctx.moveTo(9, 0);
+          ctx.lineTo(0, 9);
+          ctx.lineTo(9, 18);
+        }
+        if (props.side === "left") {
+          ctx.moveTo(0, 0);
+          ctx.lineTo(9, 9);
+          ctx.lineTo(0, 18);
+        }
+        ctx.closePath();
+        ctx.fill();
+      }}
+    />
+  );
+}
+
+interface MenuSurfaceProps {
+  intensity: () => YanIntensity;
+  fx: () => BurstOptions | undefined;
+  side?: Side;
+  align?: Align;
+  tail?: boolean;
+  hideArrow?: boolean;
+  sheet?: boolean;
+  class?: string;
+  style?: ViewProps["style"];
+  testID?: string;
+  children?: JSX.Element;
+}
+
+function MenuSurface(props: MenuSurfaceProps) {
+  const panel = createAnchor();
+  const { level, glide } = makeLevel(props.intensity, props.fx, panel);
+  const entrance = createMotion();
+  const size = signal({ width: 176, height: 100 });
+  const side = () => props.side ?? "bottom";
+  const tail = () => !!props.tail && !props.sheet;
+  const tailSide = () => (side() === "left" ? "left" : "right");
+  const arrow = () => !props.hideArrow && !props.sheet;
+  // NSH aligns the entire popup, including the room reserved for decorations.
+  // Symmetric cross-axis insets keep the visible panel centered on its anchor.
+  const horizontal = () => side() === "left" || side() === "right";
+  const sideRoom = () => (tail() ? Math.max(18, TAIL_ROOM.md + 10) : 18);
+  const left = () => (!horizontal() || tailSide() === "left" ? sideRoom() : 18);
+  const right = () => (!horizontal() || tailSide() === "right" ? sideRoom() : 18);
+  const top = () => (horizontal() ? 42 : 12);
+  const bottom = () => 42;
+  const position = (length: number) => {
+    const alignment = props.align ?? "center";
+    if (alignment === "start") return Math.min(22, length / 2);
+    if (alignment === "end") return Math.max(length - 22, length / 2);
+    return length / 2;
+  };
+  const arrowX = () =>
+    side() === "right"
+      ? left() - 9
+      : side() === "left"
+        ? left() + size().width
+        : left() + position(size().width) - 9;
+  const arrowY = () =>
+    side() === "bottom"
+      ? top() - 9
+      : side() === "top"
+        ? top() + size().height
+        : top() + position(size().height) - 9;
+
+  effect(() => {
+    const mode = props.intensity();
+    entrance.reset();
+    if (!motion(mode) || props.sheet) return;
+    if (mode === "kawaii") {
+      entrance.opacity.set(0);
+      void entrance.play({
+        duration: 400,
+        easing: "easeOut",
+        keyframes: [
+          { offset: 0, opacity: 0, scaleX: 0.82, scaleY: 0.7 },
+          { offset: 0.42, opacity: 1, scaleX: 1.05, scaleY: 1.08 },
+          { offset: 0.72, opacity: 1, scaleX: 0.98, scaleY: 0.96 },
+          { offset: 1, opacity: 1, scaleX: 1, scaleY: 1 },
+        ],
+      });
+    } else {
+      void entrance.play({ duration: 150, easing: "easeOut", keyframes: { opacity: [0, 1] } });
+    }
+    return () => entrance.stop();
+  });
+  cleanup(() => entrance.stop());
+
+  return (
+    <CurrentLevel.Provider value={level}>
+      <View
+        class="relative overflow-visible"
+        style={[
+          {
+            paddingLeft: left(),
+            paddingRight: right(),
+            paddingTop: top(),
+            paddingBottom: bottom(),
+            overflow: "visible",
+            transformOrigin:
+              side() === "bottom"
+                ? "50% 0%"
+                : side() === "top"
+                  ? "50% 100%"
+                  : side() === "left"
+                    ? "100% 50%"
+                    : "0% 50%",
+          },
+          entrance.style,
+        ]}
+      >
+        <If when={tail()}>
+          <Tail
+            intensity={props.intensity()}
+            size="md"
+            color="sakura"
+            side={tailSide()}
+            surfaceInset={tailSide() === "left" ? left() : right()}
+            bottom={bottom() + 22}
+          />
+        </If>
+        <View
+          ref={panel.ref}
+          testID={props.testID}
+          class={cx(
+            "relative min-w-44 rounded-[36px] border-2 border-yan-sakura bg-yan-card text-yan-ink py-1.5 overflow-visible",
+            props.class,
+          )}
+          style={[
+            {
+              backgroundColor: token("yan-card"),
+              borderColor: token("yan-sakura"),
+              boxShadow: [
+                { x: 0, y: 6, color: token("yan-sakura-edge") },
+                { x: 0, y: 24, blur: 40, spread: -16, color: token("yan-sakura-edge") },
+              ],
+            },
+            props.style,
+          ]}
+          onLayout={(event) => {
+            const b = event.bounds as unknown as {
+              size?: { width: number; height: number };
+              width?: number;
+              height?: number;
+            };
+            const width = b.size?.width ?? b.width ?? 176;
+            const height = b.size?.height ?? b.height ?? 100;
+            const previous = size();
+            if (previous.width !== width || previous.height !== height) {
+              size.set({ width, height });
+            }
+          }}
+        >
+          <If when={props.intensity() !== "off"}>
+            <MenuGlide state={glide} />
+          </If>
+          {props.children}
+        </View>
+        <If when={arrow()}>
+          <Arrow side={side()} x={arrowX()} y={arrowY()} />
+        </If>
+      </View>
+    </CurrentLevel.Provider>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Root / Trigger / Content                                                   */
+/* -------------------------------------------------------------------------- */
+function MenuImpl(props: {
+  root: DropdownMenuProps;
+  trigger: Trigger;
+  content: DropdownMenuContentProps;
+}) {
+  const [p, rest] = split(props.content, [
+    "class",
+    "style",
+    "testID",
+    "children",
+    "intensity",
+    "fx",
+    "tail",
+    "hideArrow",
+    "side",
+    "sideOffset",
+    "placement",
+    "offset",
+    "align",
+    "presentation",
+    "popupClass",
+    "popupStyle",
+    "popupStartingClass",
+    "popupStartingStyle",
+    "popupEndingClass",
+    "popupEndingStyle",
+    "onPosition",
+  ]);
+  const intensity = () => p.intensity ?? "kawaii";
+  const preferred = () => p.side ?? p.placement ?? "bottom";
+  const align = (): Align => p.align ?? "center";
+  const placement = signal<Side>(preferred());
+  const animated = () => motion(intensity());
+  const full = () => animated() && intensity() === "kawaii";
+
+  return (
+    <BaseMenu
+      {...rest}
+      open={props.root.open}
+      defaultOpen={props.root.defaultOpen}
+      onOpenChange={(event) => props.root.onOpenChange?.(event.open)}
+      presentation={p.presentation ?? "popover"}
+      placement={preferred()}
+      align={align()}
+      offset={p.sideOffset ?? p.offset ?? 6}
+      popupClass={cx(
+        "relative overflow-visible bg-transparent",
+        animated() && "transition-all duration-150",
+        p.popupClass,
+      )}
+      popupStyle={[{ overflow: "visible" }, p.popupStyle]}
+      popupStartingClass={p.popupStartingClass}
+      popupStartingStyle={p.popupStartingStyle}
+      popupEndingClass={p.popupEndingClass}
+      popupEndingStyle={[
+        animated() ? { opacity: 0, ...(full() ? { scale: 0.94 } : {}) } : {},
+        p.popupEndingStyle,
+      ]}
+      onPosition={(event) => {
+        if (placement() !== event.placement) placement.set(event.placement);
+        p.onPosition?.(event);
+      }}
+      trigger={<TriggerButton {...props.trigger}>{props.trigger.children}</TriggerButton>}
+    >
+      <MenuSurface
+        intensity={intensity}
+        fx={() => p.fx}
+        side={placement()}
+        align={align()}
+        tail={p.tail}
+        hideArrow={p.hideArrow}
+        sheet={p.presentation === "sheet"}
+        class={p.class}
+        style={p.style}
+        testID={p.testID}
+      >
+        {p.children}
+      </MenuSurface>
+    </BaseMenu>
+  );
+}
+
+export function DropdownMenu(props: DropdownMenuProps) {
+  const parts = MenuParts.make();
+  return (
+    <MenuParts.Provider value={parts}>
+      {props.children}
+      <If when={parts.ready()}>
+        <MenuImpl root={props} trigger={parts.trigger() ?? {}} content={parts.content() ?? {}} />
+      </If>
+    </MenuParts.Provider>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Menu items                                                                 */
+/* -------------------------------------------------------------------------- */
+const HEART = new Path2D(
+  "M8 14.2C2.2 10.3 1 7.4 1 5.2 1 3.3 2.5 2 4.3 2 5.8 2 7.1 2.9 8 4.3 8.9 2.9 10.2 2 11.7 2 13.5 2 15 3.3 15 5.2c0 2.2-1.2 5.1-7 9Z",
+);
+
+function Heart(props: { intensity: YanIntensity; color: string }) {
+  const pop = createMotion();
+  effect(() => {
+    if (motion(props.intensity))
+      void pop.play({
+        duration: 400,
+        easing: "easeOut",
+        keyframes: { scale: [0.2, 1.18, 0.96, 1] },
+      });
+    return () => pop.stop();
+  });
+  return (
+    <View class="size-4 items-center justify-center pointer-events-none" style={pop.style}>
+      <Canvas
+        class="size-3.5 pointer-events-none"
+        accessible={false}
+        draw={(ctx) => {
+          ctx.scale(14 / 16, 14 / 16);
+          ctx.fillStyle = props.color;
+          ctx.fill(HEART);
+        }}
+      />
+    </View>
+  );
+}
+
+type RowProps = DropdownMenuItemProps & { shouldBurst?: () => boolean; trailingHeart?: boolean };
+
+function MenuRow(props: RowProps) {
+  const level = useLevel();
+  const [p, rest] = split(props, [
+    "class",
+    "style",
+    "children",
+    "onSelect",
+    "inset",
+    "variant",
+    "destructive",
+    "shouldBurst",
+    "trailingHeart",
+    "checked",
+    "indicator",
+    "indicatorClass",
+    "indicatorStyle",
+    "role",
+  ]);
+  const id = level.next();
+  const anchor = createAnchor();
+  const enter = createMotion();
+  const active = () => level.active() === id;
+  const variant = (): Mode =>
+    p.variant === "destructive" || p.destructive ? "destructive" : "default";
+  const coral = () => variant() === "destructive";
+  const ink = () =>
+    active() && level.intensity() !== "off"
+      ? coral()
+        ? "yan-coral-foreground"
+        : "yan-sakura-foreground"
+      : coral()
+        ? "yan-coral-edge"
+        : "yan-ink";
+  let rect: FxRect | undefined;
+  let alive = true;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  async function measure() {
+    const r = await anchor.rect();
+    if (alive && r) rect = r;
+  }
+  function highlight() {
+    if (rest.disabled) return;
+    void measure();
+    level.show(id, anchor, variant());
+  }
+
+  if (level.intensity() === "kawaii" && motion(level.intensity())) {
+    enter.opacity.set(0);
+    enter.translateY.set(-8);
+    timer = setTimeout(
+      () => {
+        void enter.play({
+          duration: 260,
+          easing: "easeOut",
+          keyframes: { opacity: [0, 1], translateY: [-8, 1, 0] },
+        });
+      },
+      60 + Math.min(id, 12) * 32,
+    );
+  }
+  cleanup(() => {
+    alive = false;
+    if (timer !== undefined) clearTimeout(timer);
+    enter.stop();
+    level.hide(id);
+  });
+
+  return (
+    <BaseItem
+      {...rest}
+      role={p.role}
+      destructive={coral()}
+      checked={p.checked}
+      indicator={p.trailingHeart ? null : p.indicator}
+      indicatorClass={p.trailingHeart ? "hidden" : p.indicatorClass}
+      indicatorStyle={p.indicatorStyle}
+      class={cx(
+        "group relative cursor-pointer outline-none disabled:opacity-50",
+        level.intensity() === "off"
+          ? coral()
+            ? "hover:bg-yan-coral/15 focus:bg-yan-coral/15"
+            : "hover:bg-yan-accent focus:bg-yan-accent"
+          : level.active() === undefined
+            ? coral()
+              ? "focus:bg-yan-coral/15"
+              : "focus:bg-yan-accent"
+            : "focus-visible:bg-yan-accent",
+        p.class,
+      )}
+      style={p.style}
+      onSelect={() => {
+        const fire = p.shouldBurst?.() ?? true;
+        const hit = rect;
+        if (fire) {
+          if (hit) pick(level, hit, variant());
+          else void anchor.at((r) => pick(level, r, variant()));
+        }
+        p.onSelect?.();
+      }}
+    >
+      <View
+        ref={anchor.ref}
+        class={cx(
+          "relative flex-row items-center gap-2 py-2.5 text-sm font-bold",
+          `text-${ink()}`,
+          motion(level.intensity()) && "transition-[padding,color] duration-150",
+        )}
+        style={[
+          {
+            paddingLeft: (p.inset ? 44 : 20) + (active() && level.intensity() !== "off" ? 6 : 0),
+            paddingRight: p.trailingHeart ? 44 : 20,
+          },
+          enter.style,
+        ]}
+        onLayout={() => {
+          void measure();
+        }}
+        onMouseEnter={highlight}
+        onMouseLeave={() => level.hide(id)}
+        onMouseMove={(event) => {
+          // Cache a real root-coordinate origin before the menu can unmount.
+          if (rect)
+            rect = {
+              ...rect,
+              x: event.pagePosition.x - event.position.x,
+              y: event.pagePosition.y - event.position.y,
+            };
+          if (level.active() !== id) highlight();
+        }}
+      >
+        {() => {
+          const children = p.children;
+          return typeof children === "string" ? (
+            <Text class="text-sm font-bold">{children}</Text>
+          ) : (
+            children
+          );
+        }}
+        <If when={p.trailingHeart && p.checked}>
+          <View class="absolute right-5 top-0 bottom-0 justify-center pointer-events-none">
+            <Heart intensity={level.intensity()} color={String(token(ink()))} />
+          </View>
+        </If>
+      </View>
+    </BaseItem>
+  );
+}
+
+export function DropdownMenuItem(props: DropdownMenuItemProps) {
+  return <MenuRow {...props} />;
+}
+
+export function DropdownMenuCheckboxItem(props: DropdownMenuCheckboxItemProps) {
+  const [p, rest] = split(props, ["checked", "defaultChecked", "onCheckedChange", "onSelect"]);
+  const local = signal(p.defaultChecked ?? false);
+  const checked = () => p.checked ?? local();
+  return (
+    <MenuRow
+      {...rest}
+      checked={checked()}
+      trailingHeart
+      role="menuitemcheckbox"
+      shouldBurst={() => !checked()}
+      onSelect={() => {
+        const next = !checked();
+        if (p.checked === undefined) local.set(next);
+        p.onCheckedChange?.(next);
+        p.onSelect?.();
+      }}
+    />
+  );
+}
+
+const RadioGroup = context<{
+  value: () => string | undefined;
+  set: (value: string) => void;
+} | null>(null);
+export function DropdownMenuRadioGroup(props: DropdownMenuRadioGroupProps) {
+  const [p, rest] = split(props, ["value", "defaultValue", "onValueChange", "children"]);
+  const local = signal(p.defaultValue);
+  return (
+    <RadioGroup.Provider
+      value={{
+        value: () => p.value ?? local(),
+        set: (value) => {
+          if (value === (p.value ?? local())) return;
+          if (p.value === undefined) local.set(value);
+          p.onValueChange?.(value);
+        },
+      }}
+    >
+      <View {...rest}>{p.children}</View>
+    </RadioGroup.Provider>
+  );
+}
+
+export function DropdownMenuRadioItem(props: DropdownMenuRadioItemProps) {
+  const group = RadioGroup();
+  if (!group) throw new Error("DropdownMenuRadioItem requires DropdownMenuRadioGroup");
+  const [p, rest] = split(props, ["value", "onSelect"]);
+  const checked = () => group.value() === p.value;
+  return (
+    <MenuRow
+      {...rest}
+      checked={checked()}
+      trailingHeart
+      role="menuitemradio"
+      shouldBurst={() => !checked()}
+      onSelect={() => {
+        group.set(p.value);
+        p.onSelect?.();
+      }}
+    />
+  );
+}
+
+export function DropdownMenuGroup(props: ViewProps) {
+  return <View {...props}>{props.children}</View>;
+}
+export function DropdownMenuLabel(props: TextProps) {
+  return (
+    <Text
+      {...props}
+      class={cx(
+        "px-5 pt-3 pb-1 text-[11px] font-extrabold tracking-widest text-yan-muted-foreground uppercase",
+        props.class,
+      )}
+    >
+      {props.children}
+    </Text>
+  );
+}
+export function DropdownMenuSeparator(props: Parameters<typeof BaseSeparator>[0]) {
+  return (
+    <BaseSeparator
+      {...props}
+      class={cx("border-t-2 border-dashed border-yan-border", props.class)}
+    />
+  );
+}
+export function DropdownMenuShortcut(props: TextProps) {
+  return (
+    <Text
+      {...props}
+      class={cx(
+        "ml-auto pl-4 text-xs font-bold tracking-widest text-yan-muted-foreground",
+        props.class,
+      )}
+    >
+      {props.children}
+    </Text>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Native cascading submenu                                                   */
+/* -------------------------------------------------------------------------- */
+function Chevron(props: { back?: boolean }) {
+  return (
+    <Canvas
+      accessible={false}
+      class="size-3.5 pointer-events-none"
+      draw={(ctx) => {
+        ctx.strokeStyle = String(token("yan-ink"));
+        ctx.lineWidth = 2;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        ctx.moveTo(props.back ? 9 : 5, 3);
+        ctx.lineTo(props.back ? 5 : 9, 7);
+        ctx.lineTo(props.back ? 9 : 5, 11);
+        ctx.stroke();
+      }}
+    />
+  );
+}
+function SubImpl(props: {
+  state: DropdownMenuSubProps;
+  trigger: DropdownMenuSubTriggerProps;
+  content: DropdownMenuSubContentProps;
+}) {
+  const level = useLevel();
+  const [p, rest] = split(props.trigger, ["class", "children", "inset", "ref"]);
+  const id = level.next();
+  const anchor = createAnchor(p.ref);
+  return (
+    <BaseSubmenu
+      open={props.state.open}
+      disabled={props.state.disabled}
+      onOpenChange={props.state.onOpenChange}
+      offset={props.content.sideOffset ?? 6}
+      trigger={
+        <View
+          {...rest}
+          ref={anchor.ref}
+          class={cx(
+            "flex-row items-center gap-2 px-5 py-2.5 text-sm font-bold cursor-pointer text-yan-ink",
+            level.intensity() === "off"
+              ? "hover:bg-yan-accent focus:bg-yan-accent"
+              : "focus-visible:bg-yan-accent",
+            p.inset && "pl-11",
+            p.class,
+          )}
+          onMouseEnter={(e) => {
+            rest.onMouseEnter?.(e);
+            if (!props.state.disabled) level.show(id, anchor, "default");
+          }}
+          onMouseLeave={(e) => {
+            rest.onMouseLeave?.(e);
+            level.hide(id);
+          }}
+        >
+          {() => {
+            const children = p.children;
+            return typeof children === "string" ? (
+              <Text class="text-sm font-bold">{children}</Text>
+            ) : (
+              children
+            );
+          }}
+          <View class="ml-auto">
+            <Chevron />
+          </View>
+        </View>
+      }
+      back={
+        <View class="flex-row items-center gap-2 px-5 py-2.5">
+          <Chevron back />
+          <Text class="text-sm font-bold">Voltar</Text>
+        </View>
+      }
+    >
+      <MenuSurface
+        intensity={level.intensity}
+        fx={level.fx}
+        side="right"
+        hideArrow
+        class={props.content.class}
+        style={props.content.style}
+        testID={props.content.testID}
+      >
+        {props.content.children}
+      </MenuSurface>
+    </BaseSubmenu>
+  );
+}
+export function DropdownMenuSub(props: DropdownMenuSubProps) {
+  const parts = SubParts.make();
+  return (
+    <SubParts.Provider value={parts}>
+      {props.children}
+      <If when={parts.ready()}>
+        <SubImpl state={props} trigger={parts.trigger() ?? {}} content={parts.content() ?? {}} />
+      </If>
+    </SubParts.Provider>
+  );
+}

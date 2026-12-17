@@ -1,0 +1,6 @@
+{
+  "name": "icon-solar",
+  "devDependencies": {
+    "@solar-icons/static": "^2.8.0"
+  }
+}

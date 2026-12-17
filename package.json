@@ -1,0 +1,21 @@
+{
+  "name": "asuna",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "nsh run",
+    "build": "nsh build",
+    "typecheck": "nsh check",
+    "test": "nsh test",
+    "lint": "biome lint .",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
+    "check": "biome check .",
+    "fix": "biome check --write ."
+  },
+  "license": "ISC",
+  "type": "module",
+  "packageManager": "pnpm@11.21.0",
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11"
+  }
+}

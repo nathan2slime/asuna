@@ -1,0 +1,262 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+
+  metadata:
+    name: Resolve app version and build number
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.app.outputs.version }}
+      build: ${{ steps.app.outputs.build }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: app
+        shell: bash
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=$(jq -er .version nsh.json)
+          if [[ "$TAG" =~ ^v?([0-9]+\.[0-9]+\.[0-9]+)([-+][0-9A-Za-z.-]+)?$ ]]; then
+            version="${BASH_REMATCH[1]}${BASH_REMATCH[2]}"
+          fi
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]]
+          base=$(jq -er '.build | select(type == "number" and . >= 0 and . == floor)' nsh.json)
+          build=$((base + GITHUB_RUN_NUMBER))
+          (( build <= 2100000000 ))
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "Asuna $version · build $build · $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+
+  package:
+    name: Package ${{ matrix.platform }}
+    needs: [verify, metadata]
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: android
+            os: ubuntu-24.04
+            components: android
+          - platform: windows
+            os: windows-latest
+          - platform: linux
+            os: ubuntu-24.04
+    runs-on: ${{ matrix.os }}
+    env:
+      APP_VERSION: ${{ needs.metadata.outputs.version }}
+      BUILD_NUMBER: ${{ needs.metadata.outputs.build }}
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-asuna
+        with:
+          components: ${{ matrix.components || '' }}
+
+      - name: Set up Java for Android
+        if: matrix.platform == 'android'
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install the Android SDK, NDK and Rust targets
+        if: matrix.platform == 'android'
+        shell: bash
+        run: |
+          sdk=$(jq -er '.android.targetSdk' nsh.json)
+          ndk=28.2.13676358
+          platform="$sdk"
+          if (( sdk >= 37 )); then platform="$sdk.0"; fi
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-$platform" "build-tools;37.0.0" "ndk;$ndk"
+          # SDK 37 uses a decimal platform directory. Some NSH builds look up the integer API.
+          if [[ ! -d "$ANDROID_HOME/platforms/android-$sdk" ]]; then
+            ln -s "android-$platform" "$ANDROID_HOME/platforms/android-$sdk"
+          fi
+          test -s "$ANDROID_HOME/platforms/android-$sdk/android.jar"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/build-tools/37.0.0" >> "$GITHUB_PATH"
+          rustup target add aarch64-linux-android armv7-linux-androideabi
+      - name: Build APK for ARM64 and ARMv7
+        if: matrix.platform == 'android'
+        shell: bash
+        run: |
+          nsh package --target android --format apk --abi arm64-v8a,armeabi-v7a \
+            --name Asuna --icon assets/asuna.png --app-version "$APP_VERSION" \
+            --build "$BUILD_NUMBER" --out build/android
+      - name: Sign APK and verify both native libraries
+        if: matrix.platform == 'android'
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          mkdir -p dist
+          apk="dist/Asuna-$APP_VERSION-android.apk"
+          if [[ -n "$KEYSTORE_BASE64$KEY_ALIAS$STORE_PASSWORD$KEY_PASSWORD" ]]; then
+            : "${KEYSTORE_BASE64:?Missing ANDROID_KEYSTORE_BASE64}"
+            : "${KEY_ALIAS:?Missing ANDROID_KEY_ALIAS}"
+            : "${STORE_PASSWORD:?Missing ANDROID_KEYSTORE_PASSWORD}"
+            keystore=$(mktemp)
+            trap 'rm -f "$keystore"' EXIT
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore"
+            apksigner sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --v4-signing-enabled false \
+              --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD \
+              --out "$apk" build/android/Asuna.apk
+          else
+            echo "::warning::No release keystore. The APK uses the temporary NSH debug key."
+            apk="dist/Asuna-$APP_VERSION-android-debug.apk"
+            cp build/android/Asuna.apk "$apk"
+          fi
+          apksigner verify --verbose --print-certs "$apk"
+          zipalign -c 4 "$apk"
+          unzip -Z1 "$apk" > "$RUNNER_TEMP/apk-files"
+          for abi in arm64-v8a armeabi-v7a; do
+            grep -Fx "lib/$abi/libnsh.so" "$RUNNER_TEMP/apk-files"
+          done
+
+      - name: Install Inno Setup
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path -LiteralPath $compiler)) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed" }
+          }
+          if (!(Test-Path -LiteralPath $compiler)) { throw "ISCC.exe not found" }
+          "ISCC=$compiler" >> $env:GITHUB_ENV
+      - name: Build the Windows app and portable ZIP
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          nsh package --target windows --name Asuna --icon assets/asuna.png `
+            --app-version $env:APP_VERSION --build $env:BUILD_NUMBER --out build/windows
+      - name: Compile and verify the Windows installer
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $out = New-Item -Path dist -ItemType Directory -Force
+          $name = "Asuna-$env:APP_VERSION-windows-x86_64"
+          & $env:ISCC "/O$($out.FullName)" "/F$name-setup" "build/windows/Asuna.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Installer compilation failed" }
+          Copy-Item -LiteralPath build/windows/Asuna.zip -Destination "dist/$name.zip"
+          Expand-Archive -LiteralPath "dist/$name.zip" -DestinationPath "$env:RUNNER_TEMP/portable"
+          $exe = Get-ChildItem "$env:RUNNER_TEMP/portable" -Recurse -File -Filter Asuna.exe
+          if ($exe.Count -ne 1) { throw "Missing or ambiguous portable executable" }
+          foreach ($file in "$($exe.DirectoryName)/nsh/bundle.nshc", "$($exe.DirectoryName)/nsh/app.json", "dist/$name-setup.exe") {
+            if ((Get-Item -LiteralPath $file).Length -eq 0) { throw "Empty file $file" }
+          }
+
+      - name: Install Linux libraries and verify appimagetool
+        if: matrix.platform == 'linux'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang libgtk-4-dev libwebkitgtk-6.0-dev \
+            libasound2-dev libssl-dev libfuse2t64 desktop-file-utils squashfs-tools
+          tool="$RUNNER_TEMP/appimagetool"
+          asset=$(gh api repos/AppImage/appimagetool/releases/tags/continuous \
+            --jq '.assets[] | select(.name == "appimagetool-x86_64.AppImage")')
+          digest=$(jq -er '.digest | select(startswith("sha256:"))' <<< "$asset")
+          curl -fsSL --retry 3 -o "$tool" "$(jq -er .browser_download_url <<< "$asset")"
+          echo "${digest#sha256:}  $tool" | sha256sum --check
+          chmod +x "$tool"
+          echo "NSH_APPIMAGETOOL=$tool" >> "$GITHUB_ENV"
+      - name: Build Linux ELF, archive and AppImage
+        if: matrix.platform == 'linux'
+        shell: bash
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+          ARCH: x86_64
+        run: |
+          nsh package --target linux --format appimage --name Asuna --icon assets/asuna.png \
+            --app-version "$APP_VERSION" --build "$BUILD_NUMBER" --out build/linux
+      - name: Verify Linux executable and archive contents
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: |
+          mkdir -p dist "$RUNNER_TEMP/portable"
+          name="dist/Asuna-$APP_VERSION-linux-x86_64"
+          install -m755 build/linux/Asuna/Asuna "$name"
+          install -m755 build/linux/Asuna-x86_64.AppImage "$name.AppImage"
+          cp build/linux/Asuna.tar.gz "$name.tar.gz"
+          readelf -h "$name"
+          "$name.AppImage" --appimage-version
+          tar -xzf "$name.tar.gz" -C "$RUNNER_TEMP/portable"
+          exe=$(find "$RUNNER_TEMP/portable" -type f -name Asuna -print -quit)
+          test -x "$exe"
+          cmp "$name" "$exe"
+          test -s "$(dirname "$exe")/nsh/bundle.nshc"
+          test -s "$(dirname "$exe")/nsh/app.json"
+
+      - name: Save verified packages
+        uses: actions/upload-artifact@v6
+        with:
+          name: packages-${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  publish:
+    name: Checksums and release assets
+    needs: [package, metadata]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: packages-*
+          merge-multiple: true
+          path: dist
+      - name: Verify the six artifacts and generate SHA-256 checksums
+        shell: bash
+        env:
+          APP_VERSION: ${{ needs.metadata.outputs.version }}
+        run: |
+          prefix="Asuna-$APP_VERSION"
+          apk="$prefix-android.apk"
+          if [[ ! -s "dist/$apk" ]]; then apk="$prefix-android-debug.apk"; fi
+          files=("$apk" "$prefix-windows-x86_64-setup.exe" "$prefix-windows-x86_64.zip"
+                 "$prefix-linux-x86_64" "$prefix-linux-x86_64.tar.gz" "$prefix-linux-x86_64.AppImage")
+          mkdir verified
+          for file in "${files[@]}"; do
+            test -s "dist/$file"
+            cp "dist/$file" verified/
+          done
+          cd verified
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+          echo "### SHA-256" >> "$GITHUB_STEP_SUMMARY"
+          sed 's/^/    /' SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: checksums
+          path: verified/SHA256SUMS.txt
+          retention-days: 14
+      - name: Attach packages to the published release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload --repo "$GITHUB_REPOSITORY" --clobber -- "$TAG" verified/*

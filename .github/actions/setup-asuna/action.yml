@@ -1,0 +1,45 @@
+name: Setup Asuna
+description: Install the locked dependencies, NSH and optional platform components
+inputs:
+  native:
+    description: Install the native toolchain and Solar assets
+    default: "true"
+  components:
+    description: Extra NSH platform components
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v6
+      with:
+        node-version: 24
+    - uses: pnpm/action-setup@v6
+    - name: Install project tools
+      shell: bash
+      run: pnpm install --frozen-lockfile
+    - name: Install Solar SVGs
+      if: inputs.native == 'true'
+      shell: bash
+      run: pnpm --dir ext install --frozen-lockfile
+    - uses: native-shell/setup-nsh@v1
+      if: inputs.native == 'true'
+      with:
+        version: "0.10.0"
+        components: ${{ inputs.components }}
+    - name: Cache Rust dependencies
+      if: inputs.native == 'true'
+      uses: actions/cache@v5
+      with:
+        path: |
+          ~/.cargo/registry/cache
+          ~/.cargo/registry/index
+          ~/.cargo/git/db
+        key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('nsh.lock', 'ext/*/Cargo.lock') }}
+    - name: Check toolchain versions
+      if: inputs.native == 'true'
+      shell: bash
+      run: |
+        rustc --version
+        cargo --version
+        nsh --version

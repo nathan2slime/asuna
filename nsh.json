@@ -1,0 +1,39 @@
+{
+  "name": "asuna",
+  "entry": "app.tsx",
+  "resolve": {
+    "alias": { "~": "./" }
+  },
+  "id": "com.example.asuna",
+  "version": "1.0.0",
+  "build": 1,
+  "appearance": "light",
+  "theme": "components/yan/theme.json",
+  "window": {
+    "title": "Asuna",
+    "titleBar": {
+      "style": "hidden",
+      "controls": "app"
+    }
+  },
+  "android": {
+    "targetSdk": 37,
+    "statusBar": {
+      "foreground": "dark",
+      "hidden": false
+    },
+    "capabilities": {
+      "statusBar": true
+    }
+  },
+  "dependencies": {
+    "nsh-icon": "^0.2.5",
+    "nsh-extra": {
+      "version": "^0.10.0",
+      "features": ["camera"]
+    },
+    "icon-solar": {
+      "path": "ext/icon-solar"
+    }
+  }
+}

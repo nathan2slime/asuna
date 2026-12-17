@@ -1,0 +1,23 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    devDependencies:
+      '@solar-icons/static':
+        specifier: ^2.8.0
+        version: 2.8.0
+
+packages:
+
+  '@solar-icons/static@2.8.0':
+    resolution: {integrity: sha512-jb+ZIKPiD0JzEqKYj3y/0E04dLQ6USDEa/g1D2Y7m4rYoR3tRntRf9NHMinIDl188i+dGNK3mIZC8RVZbdajGQ==}
+    engines: {node: '>=16'}
+
+snapshots:
+
+  '@solar-icons/static@2.8.0': {}

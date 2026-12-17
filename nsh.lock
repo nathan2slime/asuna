@@ -1,0 +1,33 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "icon-solar",
+      "version": "0.1.0",
+      "path": "ext/icon-solar",
+      "module": "icon-solar/native",
+      "exports": {
+        "icon-solar": "tsx/index.ts"
+      },
+      "dependencies": [
+        "nsh-icon"
+      ]
+    },
+    {
+      "name": "nsh-extra",
+      "version": "0.10.0",
+      "source": "crates.io",
+      "checksum": "sha256-0f6cbbe929acd115514c2fec4fb2dc323f6346716444c2775683988fc0ef835d",
+      "dir": "nsh-extra/0.10.0",
+      "module": "nsh-extra"
+    },
+    {
+      "name": "nsh-icon",
+      "version": "0.2.5",
+      "source": "crates.io",
+      "checksum": "sha256-a432f0b1c3d327f27edc24ceef7cb7b7c964f1eea99ef06e311978ac7d2e81cf",
+      "dir": "nsh-icon/0.2.5",
+      "module": "nsh-icon"
+    }
+  ]
+}

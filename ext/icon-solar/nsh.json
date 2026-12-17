@@ -1,0 +1,9 @@
+{
+  "nsh": ">=0.10",
+  "exports": {
+    "icon-solar": "tsx/index.ts"
+  },
+  "dependencies": {
+    "nsh-icon": "^0.2.5"
+  }
+}
