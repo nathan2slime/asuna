@@ -1,9 +1,9 @@
 name: Setup Asuna
 description: Install the locked dependencies, NSH and optional platform components
 inputs:
-  native:
-    description: Install the native toolchain and Solar assets
-    default: "true"
+  mode:
+    description: Choose tools, solar, app or package dependencies
+    default: package
   components:
     description: Extra NSH platform components
     default: ""
@@ -16,30 +16,44 @@ runs:
         node-version: 24
     - uses: pnpm/action-setup@v6
     - name: Install project tools
+      if: inputs.mode != 'solar'
       shell: bash
       run: pnpm install --frozen-lockfile
     - name: Install Solar SVGs
-      if: inputs.native == 'true'
+      if: inputs.mode != 'tools'
       shell: bash
       run: pnpm --dir ext install --frozen-lockfile
     - uses: native-shell/setup-nsh@v1
-      if: inputs.native == 'true'
+      if: inputs.mode == 'app' || inputs.mode == 'package'
       with:
         version: "0.10.0"
         components: ${{ inputs.components }}
-    - name: Cache Rust dependencies
-      if: inputs.native == 'true'
+    - name: Identify Rust toolchain
+      if: inputs.mode != 'tools'
+      id: rust
+      shell: bash
+      run: |
+        rustc --version
+        cargo --version
+        echo "version=$(rustc -V | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+    - name: Cache Cargo downloads
+      if: inputs.mode != 'tools'
       uses: actions/cache@v5
       with:
         path: |
           ~/.cargo/registry/cache
           ~/.cargo/registry/index
           ~/.cargo/git/db
-        key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('nsh.lock', 'ext/*/Cargo.lock') }}
-    - name: Check toolchain versions
-      if: inputs.native == 'true'
-      shell: bash
-      run: |
-        rustc --version
-        cargo --version
-        nsh --version
+        key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ inputs.mode }}-${{ hashFiles('nsh.lock', 'ext/*/Cargo.lock') }}
+        restore-keys: |
+          cargo-${{ runner.os }}-${{ runner.arch }}-${{ inputs.mode }}-
+    - name: Restore compiled test dependencies and generated icons
+      if: inputs.mode == 'app' || inputs.mode == 'solar'
+      uses: actions/cache@v5
+      with:
+        path: |
+          ${{ inputs.mode == 'solar' && 'ext/icon-solar/target' || 'target' }}
+          ext/icon-solar/tsx/generated.ts
+        key: tests-v1-${{ inputs.mode }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('nsh.json', 'nsh.lock', 'ext/pnpm-lock.yaml', 'ext/icon-solar/Cargo.*', 'ext/icon-solar/build.rs', 'ext/icon-solar/src/**/*.rs', '.github/workflows/ci.yml') }}
+        restore-keys: |
+          tests-v1-${{ inputs.mode }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-

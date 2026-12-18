@@ -6,6 +6,8 @@
     "build": "nsh build",
     "typecheck": "nsh check",
     "test": "nsh test",
+    "test:solar": "cargo test --locked --manifest-path ext/icon-solar/Cargo.toml --all-features --lib",
+    "test:ui": "nsh test tests/ui.test.ts",
     "lint": "biome lint .",
     "format": "biome format --write .",
     "format:check": "biome format .",
