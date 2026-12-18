@@ -1,6 +1,6 @@
-import type { MediaSession } from "media-detection";
 import { type Accessor, cleanup, computed, effect, platform } from "nsh";
 import { Application, currentWindow, isAvailable as isDesktop, Tray } from "nsh/desktop";
+import type { MediaSession } from "nsh-aincrad";
 import logo from "~/assets/asuna.png";
 
 export function useSystemTray(sessions: Accessor<MediaSession[]>) {

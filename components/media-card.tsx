@@ -1,5 +1,5 @@
-import type { MediaSession, PlaybackState } from "media-detection";
 import { Text, View } from "nsh";
+import type { MediaSession, PlaybackState } from "nsh-aincrad";
 import { Card } from "~/components/yan";
 
 const stateLabels: Record<PlaybackState, string> = {

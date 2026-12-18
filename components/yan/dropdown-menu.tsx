@@ -733,7 +733,7 @@ function MenuRow(props: RowProps) {
         class={cx(
           "relative flex-row items-center gap-2 py-2.5 text-sm font-bold",
           `text-${ink()}`,
-          motion(level.intensity()) && "transition-[padding,color] duration-150",
+          motion(level.intensity()) && "transition-all duration-150",
         )}
         style={[
           {

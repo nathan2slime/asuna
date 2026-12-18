@@ -14,12 +14,14 @@
       ]
     },
     {
-      "name": "media-detection",
+      "name": "nsh-aincrad",
       "version": "0.1.0",
-      "path": "ext/media-detection",
-      "module": "media-detection/native",
+      "source": "git+https://github.com/nathan2slime/nsh-aincrad?rev=40b2457897996a0accc07247ef2d0421416298d9",
+      "commit": "40b2457897996a0accc07247ef2d0421416298d9",
+      "dir": "github.com/nathan2slime/nsh-aincrad/40b245789799",
+      "module": "nsh-aincrad/native",
       "exports": {
-        "media-detection": "tsx/index.ts"
+        "nsh-aincrad": "tsx/index.ts"
       }
     },
     {

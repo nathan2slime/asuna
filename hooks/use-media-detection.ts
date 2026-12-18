@@ -1,3 +1,4 @@
+import { cleanup, platform, signal } from "nsh";
 import {
   getBackgroundMonitorStatus,
   hasNotificationAccess,
@@ -5,8 +6,7 @@ import {
   monitorMediaSessions,
   openNotificationSettings,
   startBackgroundMonitor,
-} from "media-detection";
-import { cleanup, platform, signal } from "nsh";
+} from "nsh-aincrad";
 
 export type MediaDetectionState = ReturnType<typeof useMediaDetection>;
 
