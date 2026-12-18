@@ -11,7 +11,7 @@ import "~/assets/fonts/signika.ttf";
 const App = () => {
   return (
     <View class="bg-background h-screen w-screen flex flex-col font-sans text-foreground">
-      {isMobile && <View style={{ height: 30 }} />}
+      {isMobile && <View testID="mobile-top-inset" style={{ height: 30 }} />}
       {isDesktop && <AppTitleBar />}
 
       <Toaster position="bottomRight" intensity="kawaii" paws={true} limit={4} />

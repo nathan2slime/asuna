@@ -76,7 +76,7 @@ jobs:
           for file in bundle.nshc app.json assets/assets/fonts/signika.ttf assets/assets/asuna.png; do
             test -s ".nsh/out/$file"
           done
-      - name: Compile the NSH host and test the Windows UI headlessly
+      - name: Test UI headlessly
         run: pnpm test:ui --verbose --junit test-results.xml
       - name: Save test results
         if: always()
