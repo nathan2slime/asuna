@@ -1,23 +1,24 @@
-import { mount, View } from "nsh";
-
-import { isAvailable as isDesktop } from "nsh/desktop";
-import { isAvailable as isMobile } from "nsh/mobile";
-
-import { AppTitleBar } from "~/components/app-title-bar";
-import { Toaster, YanEffects } from "~/components/yan";
-
+import { mount } from "nsh";
+import { createNavStack } from "nsh/base";
 import "~/assets/fonts/signika.ttf";
+import { AppLayout } from "~/components/app-layout";
+import { useMediaDetection } from "~/hooks/use-media-detection";
+import { type AppRoute, NavigationContext } from "~/hooks/use-navigation";
+import { useSystemTray } from "~/hooks/use-system-tray";
+import { AppRoutes } from "~/routes";
 
-const App = () => {
+function App() {
+  const navigation = createNavStack<AppRoute>(["media"]);
+  const media = useMediaDetection(3000);
+  useSystemTray(media.sessions);
+
   return (
-    <View class="bg-background h-screen w-screen flex flex-col font-sans text-foreground">
-      {isMobile && <View testID="mobile-top-inset" style={{ height: 30 }} />}
-      {isDesktop && <AppTitleBar />}
-
-      <Toaster position="bottomRight" intensity="kawaii" paws={true} limit={4} />
-      <YanEffects />
-    </View>
+    <NavigationContext.Provider value={navigation}>
+      <AppLayout>
+        <AppRoutes media={media} />
+      </AppLayout>
+    </NavigationContext.Provider>
   );
-};
+}
 
 mount(App);

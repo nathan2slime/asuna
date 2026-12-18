@@ -1,0 +1,6 @@
+{
+  "nsh": ">=0.10",
+  "exports": {
+    "media-detection": "tsx/index.ts"
+  }
+}

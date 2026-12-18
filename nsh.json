@@ -34,6 +34,9 @@
     },
     "icon-solar": {
       "path": "ext/icon-solar"
+    },
+    "media-detection": {
+      "path": "ext/media-detection"
     }
   }
 }

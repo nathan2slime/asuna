@@ -14,6 +14,15 @@
       ]
     },
     {
+      "name": "media-detection",
+      "version": "0.1.0",
+      "path": "ext/media-detection",
+      "module": "media-detection/native",
+      "exports": {
+        "media-detection": "tsx/index.ts"
+      }
+    },
+    {
       "name": "nsh-extra",
       "version": "0.10.0",
       "source": "crates.io",

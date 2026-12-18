@@ -1,5 +1,5 @@
 import { CloseLinear, CopyLinear, MinusLinear, StopLinear } from "icon-solar";
-import { Image, View } from "nsh";
+import { Image, platform, View } from "nsh";
 import { TitleBar } from "nsh/base";
 import { currentWindow, type WindowControl } from "nsh/desktop";
 import { Icon } from "nsh-icon";
@@ -19,7 +19,11 @@ const WindowButton = (props: WindowButtonProps) => {
 
   const activate = () => {
     if (props.control === "close") {
-      win.close();
+      if (platform.os === "windows" || platform.os === "linux") {
+        win.hide();
+      } else {
+        win.close();
+      }
       return;
     } else if (props.control === "maximize") {
       const state = win.state();
