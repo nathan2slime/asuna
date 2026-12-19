@@ -32,7 +32,7 @@
     },
     "nsh-aincrad": {
       "github": "nathan2slime/nsh-aincrad",
-      "rev": "40b2457897996a0accc07247ef2d0421416298d9",
+      "rev": "d017b7c78a5980df3892f0aedaa484ffe9835c45",
       "features": ["android-background-monitor"]
     }
   }
