@@ -54,26 +54,26 @@ jobs:
       - name: Test SVG generation and stroke widths
         run: pnpm test:solar
 
-    app:
-      name: Type checking, bundle and headless UI
-      runs-on: ubuntu-24.04
-      timeout-minutes: 60
-      env:
-        RUSTFLAGS: "-C opt-level=0 -C debuginfo=0"
-      steps:
-        - uses: actions/checkout@v6
+  app:
+    name: Type checking, bundle and headless UI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      RUSTFLAGS: "-C opt-level=0 -C debuginfo=0"
+    steps:
+      - uses: actions/checkout@v6
 
-        - name: Install native dependencies
-          run: |
-            sudo apt-get update
-            sudo apt-get install -y libdbus-1-dev pkg-config
+      - name: Install native dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libdbus-1-dev pkg-config
 
-        - uses: ./.github/actions/setup-asuna
-          with:
-            mode: app
+      - uses: ./.github/actions/setup-asuna
+        with:
+          mode: app
 
-        - name: Check TypeScript and the native extension
-          run: pnpm typecheck --verbose
+      - name: Check TypeScript and the native extension
+        run: pnpm typecheck --verbose
 
-        - name: Compile the release bundle
-          run: pnpm build --release
+      - name: Compile the release bundle
+        run: pnpm build --release
