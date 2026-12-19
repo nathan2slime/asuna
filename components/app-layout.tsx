@@ -1,9 +1,8 @@
-import { type JSX, Text, View } from "nsh";
+import { type JSX, View } from "nsh";
 import { isAvailable as isDesktop } from "nsh/desktop";
 import { isAvailable as isMobile } from "nsh/mobile";
 import { Icon } from "nsh-icon";
 import { AppTitleBar } from "~/components/app-title-bar";
-import { ThemeDropdown } from "~/components/theme-dropdown";
 import { Toaster, YanEffects } from "~/components/yan";
 import {
   Sidebar,

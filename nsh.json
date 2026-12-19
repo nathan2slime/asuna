@@ -25,9 +25,7 @@
     "nsh-icon": "^0.2.5",
     "nsh-extra": {
       "version": "^0.10.0",
-      "features": [
-        "camera"
-      ]
+      "features": ["camera"]
     },
     "icon-solar": {
       "path": "ext/icon-solar"
@@ -35,9 +33,7 @@
     "nsh-aincrad": {
       "github": "nathan2slime/nsh-aincrad",
       "rev": "40b2457897996a0accc07247ef2d0421416298d9",
-      "features": [
-        "android-background-monitor"
-      ]
+      "features": ["android-background-monitor"]
     }
   }
 }

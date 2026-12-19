@@ -572,7 +572,7 @@ function panelDestination(
 }
 
 const unit = (value: number) => Math.max(0, Math.min(1, value));
-const easeOut = (value: number) => 1 - Math.pow(1 - unit(value), 3);
+const easeOut = (value: number) => 1 - (1 - unit(value)) ** 3;
 
 function widthDuration(from: number, to: number, intensity: YanIntensity) {
   return Math.abs(to - from) < 0.1 ? 0 : intensity === "kawaii" ? 240 : 175;
@@ -1911,7 +1911,7 @@ export function SidebarMenuButton(props: SidebarMenuButtonProps) {
     return typeof tooltip === "string" ? tooltip : undefined;
   };
 
-  function hint() {
+  function _hint() {
     const tooltip = own.tooltip;
     if (!tooltip) return undefined;
     const config: NativeTooltipProps =
