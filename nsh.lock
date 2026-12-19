@@ -16,9 +16,9 @@
     {
       "name": "nsh-aincrad",
       "version": "0.1.0",
-      "source": "git+https://github.com/nathan2slime/nsh-aincrad?rev=40b2457897996a0accc07247ef2d0421416298d9",
-      "commit": "40b2457897996a0accc07247ef2d0421416298d9",
-      "dir": "github.com/nathan2slime/nsh-aincrad/40b245789799",
+      "source": "git+https://github.com/nathan2slime/nsh-aincrad?rev=d017b7c78a5980df3892f0aedaa484ffe9835c45",
+      "commit": "d017b7c78a5980df3892f0aedaa484ffe9835c45",
+      "dir": "github.com/nathan2slime/nsh-aincrad/d017b7c78a59",
       "module": "nsh-aincrad/native",
       "exports": {
         "nsh-aincrad": "tsx/index.ts"

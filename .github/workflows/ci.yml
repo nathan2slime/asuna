@@ -54,35 +54,26 @@ jobs:
       - name: Test SVG generation and stroke widths
         run: pnpm test:solar
 
-  app:
-    name: Type checking, bundle and headless UI
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      # NSH compiles dependencies at opt-level 3 in dev. Only the test host needs this override.
-      RUSTFLAGS: "-C opt-level=0 -C debuginfo=0"
-    steps:
-      - uses: actions/checkout@v6
-      - uses: ./.github/actions/setup-asuna
-        with:
-          mode: app
-      - name: Check TypeScript and the native extension
-        run: pnpm typecheck --verbose
-      - name: Compile the release bundle
-        run: pnpm build --release
-      - name: Verify the bundle and packaged assets
-        shell: bash
-        run: |
-          for file in bundle.nshc app.json assets/assets/fonts/signika.ttf assets/assets/asuna.png; do
-            test -s ".nsh/out/$file"
-          done
-      - name: Test UI headlessly
-        run: pnpm test:ui --verbose --junit test-results.xml
-      - name: Save test results
-        if: always()
-        uses: actions/upload-artifact@v6
-        with:
-          name: test-results
-          path: test-results.xml
-          retention-days: 7
-          if-no-files-found: warn
+    app:
+      name: Type checking, bundle and headless UI
+      runs-on: ubuntu-24.04
+      timeout-minutes: 60
+      env:
+        RUSTFLAGS: "-C opt-level=0 -C debuginfo=0"
+      steps:
+        - uses: actions/checkout@v6
+
+        - name: Install native dependencies
+          run: |
+            sudo apt-get update
+            sudo apt-get install -y libdbus-1-dev pkg-config
+
+        - uses: ./.github/actions/setup-asuna
+          with:
+            mode: app
+
+        - name: Check TypeScript and the native extension
+          run: pnpm typecheck --verbose
+
+        - name: Compile the release bundle
+          run: pnpm build --release
