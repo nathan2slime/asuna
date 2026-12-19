@@ -2,6 +2,7 @@ import { MonitorLinear, MoonLinear, SunLinear } from "icon-solar";
 import { Text } from "nsh";
 import { Icon } from "nsh-icon";
 import {
+  Button,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuLabel,
@@ -22,14 +23,10 @@ export function ThemeDropdown() {
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        size="icon"
-        variant="ghost"
-        intensity="off"
-        accessibilityLabel="Alterar tema"
-        tooltip={`Tema: ${themes[mode()].label}`}
-      >
-        <Icon icon={themes[mode()].icon} size={20} />
+      <DropdownMenuTrigger asChild>
+        <Button>
+          <Icon icon={themes[mode()].icon} size={20} />
+        </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" intensity="subtle" class="w-48">
         <DropdownMenuLabel>Tema</DropdownMenuLabel>

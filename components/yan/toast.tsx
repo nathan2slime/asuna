@@ -310,18 +310,28 @@ interface ToastMarkProps {
   variant: ToastVariant;
   anchor: ReturnType<typeof createAnchor>;
 }
-
 function ToastMark(props: ToastMarkProps) {
   const look = () => looks[props.variant];
+
+  const foreground = () => {
+    switch (props.variant) {
+      case "success":
+        return "text-yan-mint-foreground";
+
+      case "error":
+        return "text-yan-coral-foreground";
+
+      default:
+        return "text-yan-sakura-foreground";
+    }
+  };
 
   return (
     <View ref={props.anchor.ref} class="relative size-10 shrink-0">
       {/* Candy depth */}
-
       <View class={cx("absolute inset-0 top-[3px]", "rounded-full", look().edge)} />
 
       {/* Candy surface */}
-
       <View
         class={cx(
           "absolute inset-0 bottom-[3px]",
@@ -332,34 +342,43 @@ function ToastMark(props: ToastMarkProps) {
         )}
       >
         {/* Top highlight */}
-
-        <View class={cx("absolute top-1 left-2 right-2", "h-[2px] rounded-full", "bg-white/50")} />
+        <View
+          class={cx(
+            "absolute top-1 left-2 right-2",
+            "h-[2px] rounded-full",
+            "bg-white/40 dark:bg-white/20",
+          )}
+        />
 
         {/* Left cheek */}
-
         <View
-          class={cx("absolute left-1 bottom-[9px]", "w-[6px] h-[3px]", "rounded-full bg-white/60")}
+          class={cx(
+            "absolute left-1 bottom-[9px]",
+            "w-[6px] h-[3px] rounded-full",
+            "bg-white/50 dark:bg-white/25",
+          )}
         />
 
         {/* Right cheek */}
-
         <View
-          class={cx("absolute right-1 bottom-[9px]", "w-[6px] h-[3px]", "rounded-full bg-white/60")}
+          class={cx(
+            "absolute right-1 bottom-[9px]",
+            "w-[6px] h-[3px] rounded-full",
+            "bg-white/50 dark:bg-white/25",
+          )}
         />
 
         {/* Kawaii expression */}
-
-        <Text class="text-[10px] font-black text-yan-ink">{look().face}</Text>
+        <Text class={cx("text-[12px] font-black", foreground())}>{look().face}</Text>
 
         {/* Error sweat drop */}
-
         {props.variant === "error" && (
           <View
             class={cx(
               "absolute top-1 right-1",
               "size-[6px] rounded-full",
-              "bg-[#8fd0ff]",
-              "border border-white",
+              "bg-yan-sky",
+              "border border-yan-sky-edge",
             )}
           />
         )}
@@ -657,7 +676,12 @@ export function Toast(props: ToastProps) {
             {/* Bottom depth */}
 
             <View
-              class={cx("absolute inset-0 top-[6px]", "rounded-[36px]", "shadow-lg", look().edge)}
+              class={cx(
+                "absolute none inset-0 top-[6px]",
+                "rounded-[36px]",
+                "shadow-lg",
+                look().edge,
+              )}
             />
 
             {/* Main surface */}
@@ -676,14 +700,7 @@ export function Toast(props: ToastProps) {
             >
               {/* Inset highlight */}
 
-              <View
-                class={cx(
-                  "absolute top-[2px]",
-                  "left-6 right-6",
-                  "h-[2px] rounded-full",
-                  "bg-white/50",
-                )}
-              />
+              <View class={cx("absolute top-[2px]", "left-6 right-6", "h-[2px] rounded-full")} />
 
               {/* Candy face */}
 

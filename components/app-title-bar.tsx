@@ -1,9 +1,10 @@
 import { CloseLinear, CopyLinear, MinusLinear, StopLinear } from "icon-solar";
-import { Image, platform, View } from "nsh";
+import { Image, platform, Text, View } from "nsh";
 import { TitleBar } from "nsh/base";
 import { currentWindow, type WindowControl } from "nsh/desktop";
 import { Icon } from "nsh-icon";
 import logo from "~/assets/asuna.png";
+import { Notifications } from "~/components/notifications";
 import { Button } from "~/components/yan";
 
 const controlColors = { minimize: "peach", maximize: "mint", close: "sakura" } as const;
@@ -62,17 +63,23 @@ export const AppTitleBar = () => {
 
   return (
     <TitleBar class="h-10 flex justify-between items-center shrink-0 bg-card">
-      <View class="flex-1">
+      <View class="flex-row items-center gap-2 justify-center">
         <Image src={logo} class="h-6 w-6 ml-2" />
+
+        <Text>Asuna</Text>
       </View>
-      <View class="flex-row flex h-full items-center">
-        <WindowButton control="minimize" label="Minimizar" icon={MinusLinear} />
-        <WindowButton
-          control="maximize"
-          label={maximized() ? "Restaurar" : "Maximizar"}
-          icon={maximized() ? CopyLinear : StopLinear}
-        />
-        <WindowButton control="close" label="Fechar" icon={CloseLinear} />
+      <View class="flex-row flex h-full gap-2 items-center">
+        <Notifications />
+
+        <View class="flex-row flex h-full items-center">
+          <WindowButton control="minimize" label="Minimizar" icon={MinusLinear} />
+          <WindowButton
+            control="maximize"
+            label={maximized() ? "Restaurar" : "Maximizar"}
+            icon={maximized() ? CopyLinear : StopLinear}
+          />
+          <WindowButton control="close" label="Fechar" icon={CloseLinear} />
+        </View>
       </View>
     </TitleBar>
   );

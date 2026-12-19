@@ -349,7 +349,7 @@ export function Button(props: ButtonProps) {
         <View
           accessible={false}
           class="absolute top-[2px] left-[9%] right-[9%] h-[36%] rounded-full pointer-events-none"
-          style={{ backgroundImage: "linear-gradient(180deg, #ffffffc7, #ffffff00)" }}
+          style={{ backgroundImage: "linear-gradient(180deg, #ffffff00, #ffffff00)" }}
         />
       </If>
       {labelChildren(own.children)}

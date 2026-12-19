@@ -63,6 +63,18 @@ jobs:
       CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v6
+
+      - name: Install native build dependencies on Ubuntu
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libdbus-1-dev pkg-config
+          pkg-config --exists 'dbus-1 >= 1.6'
+          pkg-config --cflags --libs dbus-1
+          dbus_pc_dir=$(pkg-config --variable=pcfiledir dbus-1)
+          echo "PKG_CONFIG_PATH=$dbus_pc_dir${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
+
       - uses: ./.github/actions/setup-asuna
         with:
           components: ${{ matrix.components || '' }}

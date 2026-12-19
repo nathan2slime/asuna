@@ -16,41 +16,83 @@ concurrency:
 
 env:
   CARGO_INCREMENTAL: "0"
+  PKG_CONFIG_PATH: "/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/lib/pkgconfig:/usr/share/pkgconfig"
 
 jobs:
   quality:
     name: Code and workflow checks
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+
     steps:
       - uses: actions/checkout@v6
+
+      - name: Install native dependencies
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            dbus \
+            libdbus-1-dev \
+            pkg-config
+
+          pkg-config --modversion dbus-1
+          pkg-config --cflags --libs dbus-1
+
       - uses: ./.github/actions/setup-asuna
         with:
           mode: tools
+
       - name: Check lint, filenames, formatting and imports
         run: pnpm exec biome ci --error-on-warnings .
+
       - name: Check Rust formatting
         run: cargo fmt --manifest-path ext/icon-solar/Cargo.toml -- --check
+
       - name: Validate GitHub Actions workflows
         shell: bash
         run: |
           archive="$RUNNER_TEMP/actionlint.tar.gz"
-          curl -fsSL --retry 3 -o "$archive" https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+
+          curl -fsSL --retry 3 \
+            -o "$archive" \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+
           echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $archive" | sha256sum --check
-          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+
+          tar -xzf "$archive" \
+            -C "$RUNNER_TEMP" \
+            actionlint
+
           "$RUNNER_TEMP/actionlint"
 
   solar:
     name: Solar Icons · Rust tests
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+
     env:
       CARGO_PROFILE_TEST_DEBUG: "0"
+
     steps:
       - uses: actions/checkout@v6
+
+      - name: Install native dependencies
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            dbus \
+            libdbus-1-dev \
+            pkg-config
+
+          pkg-config --modversion dbus-1
+          pkg-config --cflags --libs dbus-1
+
       - uses: ./.github/actions/setup-asuna
         with:
           mode: solar
+
       - name: Test SVG generation and stroke widths
         run: pnpm test:solar
 
@@ -58,19 +100,48 @@ jobs:
     name: Type checking, bundle and headless UI
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+
     env:
       RUSTFLAGS: "-C opt-level=0 -C debuginfo=0"
+
     steps:
       - uses: actions/checkout@v6
 
       - name: Install native dependencies
+        shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install -y libdbus-1-dev pkg-config
+          sudo apt-get install -y \
+            dbus \
+            libdbus-1-dev \
+            pkg-config
+
+      - name: Verify native dependencies
+        shell: bash
+        run: |
+          echo "PKG_CONFIG_PATH=$PKG_CONFIG_PATH"
+
+          echo "D-Bus package files:"
+          dpkg -L libdbus-1-dev | grep dbus-1.pc
+
+          echo "D-Bus version:"
+          pkg-config --modversion dbus-1
+
+          echo "D-Bus compiler and linker flags:"
+          pkg-config --cflags --libs dbus-1
+
+          pkg-config --exists 'dbus-1 >= 1.6'
 
       - uses: ./.github/actions/setup-asuna
         with:
           mode: app
+
+      - name: Verify D-Bus after setup
+        shell: bash
+        run: |
+          echo "PKG_CONFIG_PATH=$PKG_CONFIG_PATH"
+          pkg-config --modversion dbus-1
+          pkg-config --cflags --libs dbus-1
 
       - name: Check TypeScript and the native extension
         run: pnpm typecheck --verbose

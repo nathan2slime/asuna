@@ -1911,7 +1911,7 @@ export function SidebarMenuButton(props: SidebarMenuButtonProps) {
     return typeof tooltip === "string" ? tooltip : undefined;
   };
 
-  function _hint() {
+  function hint() {
     const tooltip = own.tooltip;
     if (!tooltip) return undefined;
     const config: NativeTooltipProps =
@@ -2177,7 +2177,7 @@ export function SidebarMenuButton(props: SidebarMenuButtonProps) {
         onMouseLeave={onMouseLeave}
         onMouseUp={onMouseUp}
         accessibilityLabel={name()}
-        // tooltip={hint()}
+        tooltip={hint()}
         class={baseClass()}
         style={baseStyle()}
         hoverStyle={own.hoverStyle}
@@ -2198,7 +2198,7 @@ export function SidebarMenuButton(props: SidebarMenuButtonProps) {
         onPressUp={own.onPressUp}
         onMouseUp={onMouseUp}
         accessibilityLabel={name()}
-        // tooltip={hint()}
+        tooltip={hint()}
         class={baseClass()}
         style={baseStyle()}
         hoverStyle={own.hoverStyle}

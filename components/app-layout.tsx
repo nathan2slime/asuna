@@ -17,13 +17,12 @@ import {
 } from "~/components/yan/sidebar";
 import { TabBar, TabBarItem } from "~/components/yan/tabbar";
 import { useNavigation } from "~/hooks/use-navigation";
-import { pages } from "~/pages";
+import { pages, sidebar } from "~/pages";
 
 type LayoutProps = { children: JSX.Element };
 
 const DesktopLayout = (props: LayoutProps) => {
   const { path, navigate } = useNavigation();
-
   return (
     <>
       <AppTitleBar />
@@ -33,7 +32,7 @@ const DesktopLayout = (props: LayoutProps) => {
             <SidebarContent>
               <SidebarGroup>
                 <SidebarMenu testID="app-sidebar">
-                  {pages.map((page) => (
+                  {sidebar.map((page) => (
                     <SidebarMenuItem>
                       <SidebarMenuButton
                         icon={<Icon icon={page.icon} />}

@@ -1,4 +1,5 @@
 import { Text, View } from "nsh";
+import { ThemeDropdown } from "~/components/theme-dropdown";
 import {
   Accordion,
   AccordionContent,
@@ -22,6 +23,8 @@ export const Index = () => {
       >
         Say hi
       </Button>
+
+      <ThemeDropdown />
 
       <Accordion type="single" collapsible defaultValue="keep" class="max-w-md">
         <AccordionItem value="keep">

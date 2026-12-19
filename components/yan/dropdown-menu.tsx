@@ -23,7 +23,7 @@ import {
 
 import { type Trigger, TriggerButton } from "~/components/yan/bubble-parts";
 import { createParts } from "~/components/yan/parts";
-import { cx, motionAllowed, type YanIntensity } from "~/components/yan/shared";
+import { controllable, cx, motionAllowed, type YanIntensity } from "~/components/yan/shared";
 import { TAIL_ROOM, Tail } from "~/components/yan/tail";
 import {
   type BurstOptions,
@@ -302,8 +302,14 @@ function MenuGlide(props: { state: () => GlideState }) {
 /* -------------------------------------------------------------------------- */
 /* Popup surface: decorations are siblings, not children of the item list.    */
 /* -------------------------------------------------------------------------- */
+const MENU_RADIUS = 36;
+const ARROW_WIDTH = 18;
+const ARROW_DEPTH = 12;
+const ARROW_OVERLAP = 0;
+const ARROW_CLEARANCE = 2;
+
 function Arrow(props: { side: Side; x: number; y: number }) {
-  const vertical = () => props.side === "left" || props.side === "right";
+  const horizontal = () => props.side === "left" || props.side === "right";
   return (
     <Canvas
       accessible={false}
@@ -311,31 +317,35 @@ function Arrow(props: { side: Side; x: number; y: number }) {
       style={{
         left: props.x,
         top: props.y,
-        width: vertical() ? 9 : 18,
-        height: vertical() ? 18 : 9,
+        width: horizontal() ? ARROW_DEPTH : ARROW_WIDTH,
+        height: horizontal() ? ARROW_WIDTH : ARROW_DEPTH,
       }}
       draw={(ctx) => {
+        const w = ARROW_WIDTH;
+        const d = ARROW_DEPTH;
         ctx.fillStyle = String(token("yan-sakura"));
         ctx.beginPath();
-        if (props.side === "bottom") {
-          ctx.moveTo(0, 9);
-          ctx.lineTo(9, 0);
-          ctx.lineTo(18, 9);
-        }
-        if (props.side === "top") {
-          ctx.moveTo(0, 0);
-          ctx.lineTo(18, 0);
-          ctx.lineTo(9, 9);
-        }
-        if (props.side === "right") {
-          ctx.moveTo(9, 0);
-          ctx.lineTo(0, 9);
-          ctx.lineTo(9, 18);
-        }
-        if (props.side === "left") {
-          ctx.moveTo(0, 0);
-          ctx.lineTo(9, 9);
-          ctx.lineTo(0, 18);
+        switch (props.side) {
+          case "bottom":
+            ctx.moveTo(0, d);
+            ctx.lineTo(w / 2, 0);
+            ctx.lineTo(w, d);
+            break;
+          case "top":
+            ctx.moveTo(0, 0);
+            ctx.lineTo(w / 2, d);
+            ctx.lineTo(w, 0);
+            break;
+          case "right":
+            ctx.moveTo(d, 0);
+            ctx.lineTo(0, w / 2);
+            ctx.lineTo(d, w);
+            break;
+          case "left":
+            ctx.moveTo(0, 0);
+            ctx.lineTo(d, w / 2);
+            ctx.lineTo(0, w);
+            break;
         }
         ctx.closePath();
         ctx.fill();
@@ -345,6 +355,8 @@ function Arrow(props: { side: Side; x: number; y: number }) {
 }
 
 interface MenuSurfaceProps {
+  open?: () => boolean;
+  onPanelLayout?: (panel: Anchor) => void;
   intensity: () => YanIntensity;
   fx: () => BurstOptions | undefined;
   side?: Side;
@@ -375,44 +387,48 @@ function MenuSurface(props: MenuSurfaceProps) {
   const right = () => (!horizontal() || tailSide() === "right" ? sideRoom() : 18);
   const top = () => (horizontal() ? 42 : 12);
   const bottom = () => 42;
+  const measured = signal(false);
+  const radius = () => Math.min(MENU_RADIUS, size().width / 2, size().height / 2);
+  const safe = () => radius() + ARROW_WIDTH / 2 + ARROW_CLEARANCE;
+  const edgeLength = () => (horizontal() ? size().height : size().width);
+  const showArrow = () => arrow() && measured() && edgeLength() >= safe() * 2;
   const position = (length: number) => {
     const alignment = props.align ?? "center";
-    if (alignment === "start") return Math.min(22, length / 2);
-    if (alignment === "end") return Math.max(length - 22, length / 2);
-    return length / 2;
+    const limit = Math.min(safe(), length / 2);
+    const desired = alignment === "start" ? 22 : alignment === "end" ? length - 22 : length / 2;
+    return clamp(desired, limit, length - limit);
   };
+  // Coordinates relative to the unpadded panel wrapper.
   const arrowX = () =>
     side() === "right"
-      ? left() - 9
+      ? -ARROW_DEPTH + ARROW_OVERLAP
       : side() === "left"
-        ? left() + size().width
-        : left() + position(size().width) - 9;
+        ? size().width - ARROW_OVERLAP
+        : position(size().width) - ARROW_WIDTH / 2;
   const arrowY = () =>
     side() === "bottom"
-      ? top() - 9
+      ? -ARROW_DEPTH + ARROW_OVERLAP
       : side() === "top"
-        ? top() + size().height
-        : top() + position(size().height) - 9;
+        ? size().height - ARROW_OVERLAP
+        : position(size().height) - ARROW_WIDTH / 2;
 
   effect(() => {
-    const mode = props.intensity();
+    const open = props.open?.() ?? true;
+    entrance.stop();
+    if (!open) return;
     entrance.reset();
-    if (!motion(mode) || props.sheet) return;
-    if (mode === "kawaii") {
-      entrance.opacity.set(0);
-      void entrance.play({
-        duration: 400,
-        easing: "easeOut",
-        keyframes: [
-          { offset: 0, opacity: 0, scaleX: 0.82, scaleY: 0.7 },
-          { offset: 0.42, opacity: 1, scaleX: 1.05, scaleY: 1.08 },
-          { offset: 0.72, opacity: 1, scaleX: 0.98, scaleY: 0.96 },
-          { offset: 1, opacity: 1, scaleX: 1, scaleY: 1 },
-        ],
-      });
-    } else {
-      void entrance.play({ duration: 150, easing: "easeOut", keyframes: { opacity: [0, 1] } });
-    }
+    if (props.intensity() !== "kawaii" || !motion(props.intensity()) || props.sheet) return;
+    entrance.opacity.set(0);
+    void entrance.play({
+      duration: 450,
+      easing: "easeOut",
+      keyframes: [
+        { offset: 0, opacity: 0, scaleX: 0.82, scaleY: 0.7 },
+        { offset: 0.36, opacity: 1, scaleX: 1.07, scaleY: 1.09 },
+        { offset: 0.65, opacity: 1, scaleX: 0.97, scaleY: 0.96 },
+        { offset: 1, opacity: 1, scaleX: 1, scaleY: 1 },
+      ],
+    });
     return () => entrance.stop();
   });
   cleanup(() => entrance.stop());
@@ -430,12 +446,12 @@ function MenuSurface(props: MenuSurfaceProps) {
             overflow: "visible",
             transformOrigin:
               side() === "bottom"
-                ? "50% 0%"
+                ? [left() + position(size().width), top()]
                 : side() === "top"
-                  ? "50% 100%"
+                  ? [left() + position(size().width), top() + size().height]
                   : side() === "left"
-                    ? "100% 50%"
-                    : "0% 50%",
+                    ? [left() + size().width, top() + position(size().height)]
+                    : [left(), top() + position(size().height)],
           },
           entrance.style,
         ]}
@@ -450,46 +466,59 @@ function MenuSurface(props: MenuSurfaceProps) {
             bottom={bottom() + 22}
           />
         </If>
-        <View
-          ref={panel.ref}
-          testID={props.testID}
-          class={cx(
-            "relative min-w-44 rounded-[36px] border-2 border-yan-sakura bg-yan-card text-yan-ink py-1.5 overflow-visible",
-            props.class,
-          )}
-          style={[
-            {
-              backgroundColor: token("yan-card"),
-              borderColor: token("yan-sakura"),
-              boxShadow: [
-                { x: 0, y: 6, color: token("yan-sakura-edge") },
-                { x: 0, y: 24, blur: 40, spread: -16, color: token("yan-sakura-edge") },
-              ],
-            },
-            props.style,
-          ]}
-          onLayout={(event) => {
-            const b = event.bounds as unknown as {
-              size?: { width: number; height: number };
-              width?: number;
-              height?: number;
-            };
-            const width = b.size?.width ?? b.width ?? 176;
-            const height = b.size?.height ?? b.height ?? 100;
-            const previous = size();
-            if (previous.width !== width || previous.height !== height) {
-              size.set({ width, height });
-            }
-          }}
-        >
-          <If when={props.intensity() !== "off"}>
-            <MenuGlide state={glide} />
+        <View class="relative overflow-visible">
+          <View
+            ref={panel.ref}
+            testID={props.testID}
+            class={cx(
+              "relative min-w-44 rounded-[36px] border-2 border-yan-sakura bg-yan-card text-yan-ink py-1.5 overflow-visible",
+              props.class,
+            )}
+            style={[
+              {
+                backgroundColor: token("yan-card"),
+                borderColor: token("yan-sakura"),
+                boxShadow: [
+                  { x: 0, y: 6, color: token("yan-sakura-edge") },
+                  { x: 0, y: 24, blur: 40, spread: -16, color: token("yan-sakura-edge") },
+                ],
+              },
+              props.style,
+            ]}
+            onLayout={(event) => {
+              const b = event.bounds as unknown as {
+                size?: { width: number; height: number };
+                width?: number;
+                height?: number;
+              };
+              const width = b.size?.width ?? b.width;
+              const height = b.size?.height ?? b.height;
+              if (
+                width === undefined ||
+                height === undefined ||
+                !Number.isFinite(width) ||
+                !Number.isFinite(height) ||
+                width <= 0 ||
+                height <= 0
+              )
+                return;
+              props.onPanelLayout?.(panel);
+              if (!measured()) measured.set(true);
+              const previous = size();
+              if (previous.width !== width || previous.height !== height) {
+                size.set({ width, height });
+              }
+            }}
+          >
+            <If when={props.intensity() !== "off"}>
+              <MenuGlide state={glide} />
+            </If>
+            {props.children}
+          </View>
+          <If when={showArrow()}>
+            <Arrow side={side()} x={arrowX()} y={arrowY()} />
           </If>
-          {props.children}
         </View>
-        <If when={arrow()}>
-          <Arrow side={side()} x={arrowX()} y={arrowY()} />
-        </If>
       </View>
     </CurrentLevel.Provider>
   );
@@ -498,6 +527,36 @@ function MenuSurface(props: MenuSurfaceProps) {
 /* -------------------------------------------------------------------------- */
 /* Root / Trigger / Content                                                   */
 /* -------------------------------------------------------------------------- */
+function landing(r: FxRect, side: Side, fx?: BurstOptions) {
+  const x = side === "left" ? r.x + r.width : side === "right" ? r.x : r.x + r.width / 2;
+  const y = side === "bottom" ? r.y : side === "top" ? r.y + r.height : r.y + r.height / 2;
+  puff({ x: x - 16, y }, { count: 2, size: 9, angle: -Math.PI * 0.8, spread: 0.7 });
+  puff({ x: x + 16, y }, { count: 2, size: 9, angle: -Math.PI * 0.2, spread: 0.7 });
+  burst(
+    { x: r.x + r.width - 6, y: r.y + 4 },
+    {
+      shapes: ["star", "sparkle", "dot"],
+      count: 9,
+      power: 0.6,
+      size: 9,
+      colors: ["--yan-fx-4", "--yan-fx-1", "--yan-fx-2"],
+      ...fx,
+    },
+  );
+}
+
+function cloud(r: FxRect) {
+  puff(
+    { x: r.x + r.width / 2, y: r.y + r.height / 2 },
+    {
+      count: 4,
+      size: 13,
+      power: 0.7,
+      spread: Math.PI * 2,
+    },
+  );
+}
+
 function MenuImpl(props: {
   root: DropdownMenuProps;
   trigger: Trigger;
@@ -532,25 +591,83 @@ function MenuImpl(props: {
   const placement = signal<Side>(preferred());
   const animated = () => motion(intensity());
   const full = () => animated() && intensity() === "kawaii";
+  const open = controllable(() => props.root.open, props.root.defaultOpen ?? false);
+  let cached: FxRect | undefined;
+  let panel: Anchor | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let generation = 0;
+  let wasOpen = false;
+  let landed = false;
+  let modeAtOpen: YanIntensity = "off";
+  let fxAtOpen: BurstOptions | undefined;
+  function cancelTimer() {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+  }
+  function capture(anchor: Anchor) {
+    panel = anchor;
+    const current = generation;
+    void anchor.rect().then((r) => {
+      if (r && current === generation && open.value()) cached = r;
+    });
+    if (!open.value() || !full() || p.presentation === "sheet" || landed || timer !== undefined)
+      return;
+    timer = setTimeout(() => {
+      timer = undefined;
+      void anchor.rect().then((r) => {
+        if (current !== generation || !open.value() || landed || !full()) return;
+        const rect = r ?? cached;
+        if (!rect) return;
+        cached = rect;
+        landed = true;
+        landing(rect, placement(), fxAtOpen);
+      });
+    }, 150);
+  }
+  effect(() => {
+    const value = open.value();
+    if (value === wasOpen) return;
+    wasOpen = value;
+    generation++;
+    cancelTimer();
+    if (value) {
+      cached = undefined;
+      landed = false;
+      modeAtOpen = intensity();
+      fxAtOpen = p.fx;
+    } else if (cached && modeAtOpen === "kawaii" && full() && p.presentation !== "sheet") {
+      cloud(cached);
+    }
+  });
+  cleanup(() => {
+    generation++;
+    cancelTimer();
+  });
 
   return (
     <BaseMenu
       {...rest}
-      open={props.root.open}
-      defaultOpen={props.root.defaultOpen}
-      onOpenChange={(event) => props.root.onOpenChange?.(event.open)}
+      open={open.value()}
+      onOpenChange={(event) => {
+        if (event.open === open.value()) return;
+        open.set(event.open);
+        props.root.onOpenChange?.(event.open);
+      }}
       presentation={p.presentation ?? "popover"}
       placement={preferred()}
       align={align()}
       offset={p.sideOffset ?? p.offset ?? 6}
       popupClass={cx(
         "relative overflow-visible bg-transparent",
-        animated() && "transition-all duration-150",
+        animated() &&
+          (full()
+            ? "transition-all duration-[120ms] ease-in"
+            : "transition-opacity duration-150 ease-out"),
         p.popupClass,
       )}
-      popupStyle={[{ overflow: "visible" }, p.popupStyle]}
+      popupStyle={[{ overflow: "visible", opacity: 1, scale: 1 }, p.popupStyle]}
       popupStartingClass={p.popupStartingClass}
-      popupStartingStyle={p.popupStartingStyle}
+      popupStartingStyle={[animated() && !full() ? { opacity: 0 } : {}, p.popupStartingStyle]}
       popupEndingClass={p.popupEndingClass}
       popupEndingStyle={[
         animated() ? { opacity: 0, ...(full() ? { scale: 0.94 } : {}) } : {},
@@ -558,11 +675,14 @@ function MenuImpl(props: {
       ]}
       onPosition={(event) => {
         if (placement() !== event.placement) placement.set(event.placement);
+        if (panel && open.value()) capture(panel);
         p.onPosition?.(event);
       }}
       trigger={<TriggerButton {...props.trigger}>{props.trigger.children}</TriggerButton>}
     >
       <MenuSurface
+        open={open.value}
+        onPanelLayout={capture}
         intensity={intensity}
         fx={() => p.fx}
         side={placement()}
